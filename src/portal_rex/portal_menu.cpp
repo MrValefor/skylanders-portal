@@ -42,6 +42,7 @@
 #include "portal/data_folder.h"
 #include "portal/figure_catalog.h"
 #include "portal/figure_file.h"
+#include "portal/toy_store_owners.h"
 #include "portal/figure_info.h"
 #include "portal/figure_stats.h"
 #include "portal/hybrid/real_portal_bridge.h"
@@ -1459,9 +1460,24 @@ const SkylanderInfo* SkyOfFile(const portal::FigureData& data,
   return portal::FindSkylander(portal::ReadFigureId(data), portal::ReadFigureVariant(data));
 }
 
+// The Toy Store campaign in the figure folder (toy_store_owners.h), as the menu read it last.
+std::atomic<bool> g_toy_store_active{false};
+bool ToyStoreActive() { return g_toy_store_active.load(); }
+portal::ToyStoreOwners RefreshToyStore() {
+  portal::ToyStoreOwners owners = portal::LoadToyStoreOwners(FiguresDir());
+  g_toy_store_active = owners.active;
+  return owners;
+}
+
+// Traps and vehicles: the Toy Store doesn't sell them, so a campaign leaves them to everybody.
+bool ToyStoreFree(const SkylanderInfo* sky) {
+  return sky && (sky->category == "Traps" || sky->category == "Vehicles" || sky->category == "Vehicle Variants");
+}
+
 class Library {
  public:
   void Build(uint32_t user) {
+    user_ = user;
     owned_.clear();
     by_path_.clear();
     characters_.clear();
@@ -1471,7 +1487,10 @@ class Library {
     const std::vector<std::string> games = AllowedGames();
     const std::vector<std::string> shown = ShownGames(games);
     const std::string running_game = RunningGame();  // for OfferUnreleased
+    // A Toy Store campaign (toy_store_owners.h) lists only the player's Soul-Linked files: nothing
+    // else is offered, and nothing is made new.
     const bool owned_only = REXCVAR_GET(portal_menu_owned_only);
+    const bool toy_store = ToyStoreActive();
     // A version is listed unless its game is hidden or, with "only my figures", neither of its
     // figures has a file.
     // Imaginators' toys only with a file: they carry 32 bytes in sector 0 (blocks 2 and 4) that the
@@ -1482,7 +1501,9 @@ class Library {
     auto listed = [&](const SkylanderInfo* sky, const SkylanderInfo* bottom) {
       if (Contains(games, sky->game) && !Contains(shown, sky->game)) return false;
       if (sky->game == "Imaginators" && !Owned(sky)) return false;
-      return !owned_only || Owned(sky) || (bottom && Owned(bottom));
+      if (Owned(sky) || (bottom && Owned(bottom))) return true;
+      if (toy_store) return !owned_only && ToyStoreFree(sky);
+      return !owned_only;
     };
 
     // Characters with all their versions (catalog order is release order). Figures from later
@@ -1920,12 +1941,16 @@ class Library {
 
   void ScanOwned() {
     std::vector<OwnedFigure> all;
+    const portal::ToyStoreOwners toy_store = RefreshToyStore();
     for (const portal::FigureCatalogEntry& entry : portal::ScanFigureCatalog(FiguresDir())) {
       std::optional<portal::FigureData> data = portal::LoadFigureFile(entry.path);
       if (!data) continue;
       OwnedFigure figure;
       figure.path = entry.path;
       Read(figure, *data);
+      // In a Toy Store campaign another player's figures, and files it doesn't list, aren't this
+      // player's to take (traps and vehicles stay free: the Toy Store doesn't sell them).
+      if (!ToyStoreFree(figure.catalog) && !portal::ToyStoreAllows(toy_store, FiguresDir(), figure.path, user_)) continue;
       all.push_back(std::move(figure));
     }
     storage_ = std::move(all);
@@ -2010,6 +2035,7 @@ class Library {
   std::vector<Character> characters_;
   std::vector<Tab> tabs_;
   std::vector<RecentEntry> recent_;
+  uint32_t user_ = 0;  // whose menu this is (Build)
   std::vector<std::string> favourites_;  // the player's favourite character names
   std::unordered_map<uint16_t, std::string> known_ids_;  // figure id -> character name
 };
@@ -5879,8 +5905,15 @@ void QuickSwap(DeviceId device, uint32_t user) {
   // What is on now goes to the front of Recent first, so the next press swaps back to it even if it
   // came on some other way (the real portal, a start-up figure, a script) and isn't in Recent yet.
   if (!on_portal.empty()) AddRecent(user, on_portal);
+  const portal::ToyStoreOwners toy_store = portal::LoadToyStoreOwners(FiguresDir());
   for (const auto& paths : LoadRecentPaths(user)) {
     bool usable = !paths.empty();
+    // A figure traded away in the Toy Store since it was played isn't this player's any more.
+    for (const auto& path : paths) {
+      const std::optional<portal::FigureData> data = portal::LoadFigureFile(path);
+      const SkylanderInfo* sky = data ? portal::FindSkylander(portal::ReadFigureId(*data), portal::ReadFigureVariant(*data)) : nullptr;
+      if (!ToyStoreFree(sky) && !portal::ToyStoreAllows(toy_store, FiguresDir(), path, user)) usable = false;
+    }
     std::vector<const SkylanderInfo*> figures;
     for (const auto& path : paths) {
       std::error_code ec;

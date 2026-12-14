@@ -56,6 +56,8 @@ set(SKYLANDERS_PORTAL_FIGURE_SOURCES
     src/portal/menu_favourites.cpp
     src/portal/soul_gem_cache.cpp
     src/portal/soul_gem_view.cpp
+    src/portal/toy_store_owners.cpp
+    src/portal/json_value.cpp
     src/portal/trap_villain.cpp
 )
 if(NOT REXSDK_DIR)
@@ -129,6 +131,8 @@ add_library(skylanders_portal_core STATIC
     src/portal/xbox_frame.cpp
     src/portal/software/software_portal.cpp
     src/portal/traffic_log.cpp
+    src/portal/toy_store_owners.cpp
+    src/portal/json_value.cpp
     src/portal/trap_villain.cpp
     src/portal/xam_bridge.cpp
     "${REXSDK_DIR}/thirdparty/aes_128/aes.c"
@@ -152,7 +156,7 @@ if(SKYLANDERS_PORTAL_TESTS)
               old_portal_light_test prompt_icons_test run_logic_test save_medals_test soul_gem_names_test mod_list_test
               vv_save_test vv_tracker_bits_test menu_favourites_test problem_report_test case_path_test font_file_test
               soul_gem_cache_test soul_gem_view_test player_ring_test script_numbers_test tab_row_test
-              player_columns_test data_folder_test)
+              player_columns_test data_folder_test toy_store_owners_test)
         add_executable(skylanders_${t} tests/${t}.cpp)
         target_include_directories(skylanders_${t} PRIVATE tests)
         target_link_libraries(skylanders_${t} PRIVATE skylanders_portal_core)
