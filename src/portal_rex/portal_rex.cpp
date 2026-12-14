@@ -29,6 +29,7 @@
 #include "portal/data_folder.h"
 #include "portal/figure_catalog.h"
 #include "portal/figure_file.h"
+#include "portal/toy_store_owners.h"
 #include "portal/figure_stats.h"
 #include "portal_rex/network_figures.h"
 #include "portal_rex/one_copy_guard.h"
@@ -1285,6 +1286,14 @@ std::optional<TakenOffFigure> TakenOffFrom(int slot) {
 std::optional<std::filesystem::path> CreateFigureFile(const portal::SkylanderInfo& sky) {
   const std::string dir_utf8 = REXCVAR_GET(portal_figures_dir);
   if (dir_utf8.empty()) return std::nullopt;
+
+  // A Toy Store campaign (Core of Light's co-op mod, toy_store_owners.h) hands out the figures
+  // itself; the menu makes only traps and vehicles then, which the Toy Store doesn't sell.
+  if (portal::LoadToyStoreOwners(Utf8ToPath(dir_utf8)).active && sky.category != "Traps" &&
+      sky.category != "Vehicles" && sky.category != "Vehicle Variants") {
+    REXLOG_INFO("Portal menu: {} not made, the Toy Store hands out figures", sky.name);
+    return std::nullopt;
+  }
 
   const std::filesystem::path game_dir = Utf8ToPath(dir_utf8) / std::string(sky.game);
   std::error_code ec;
